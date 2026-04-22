@@ -138,6 +138,85 @@ ${strings.map(s => `  <si><t>${escapeXml(s)}</t></si>`).join('\n')}
   await writeFile(filePath, buf);
 }
 
+function buildTableXml(rows) {
+  if (!rows || rows.length === 0) return '';
+  const colCount = Math.max(...rows.map(r => r.length));
+
+  const gridCols = Array.from({ length: colCount }, () => '<w:gridCol/>').join('');
+
+  const rowsXml = rows.map(row => {
+    const cells = Array.from({ length: colCount }, (_, i) => {
+      const text = row[i] !== undefined ? escapeXml(String(row[i])) : '';
+      return `<w:tc><w:tcPr/><w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p></w:tc>`;
+    }).join('');
+    return `<w:tr>${cells}</w:tr>`;
+  }).join('');
+
+  return `<w:tbl>` +
+    `<w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/></w:tblPr>` +
+    `<w:tblGrid>${gridCols}</w:tblGrid>` +
+    rowsXml +
+    `</w:tbl>`;
+}
+
+export async function insertTableDocx(filePath, rows, position = 'end') {
+  let existingText = '';
+  try {
+    const result = await parseDocx(filePath);
+    existingText = result.text;
+  } catch {
+    existingText = '';
+  }
+
+  const paras = existingText.split('\n').map(line =>
+    `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`
+  ).join('\n');
+
+  const tableXml = buildTableXml(rows);
+
+  const bodyContent = position === 'start'
+    ? tableXml + '\n' + paras
+    : paras + '\n' + tableXml;
+
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document
+  xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
+  xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+  xmlns:o="urn:schemas-microsoft-com:office:office"
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+  mc:Ignorable="w14 w15 w16se w16cid w16 w16cex w16sdtdh wp14">
+  <w:body>
+    ${bodyContent}
+  </w:body>
+</w:document>`;
+
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  const wordRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+</Relationships>`;
+
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', contentTypes);
+  zip.file('_rels/.rels', rels);
+  zip.file('word/_rels/document.xml.rels', wordRels);
+  zip.file('word/document.xml', documentXml);
+  const buf = await zip.generateAsync({ type: 'nodebuffer' });
+  await writeFile(filePath, buf);
+}
+
 export async function insertTextDocx(filePath, text, position = 'end') {
   let existingText = '';
   try {

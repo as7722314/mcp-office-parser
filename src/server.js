@@ -19,7 +19,7 @@ import {
 import { parseTxt, parseCsv, parseMd } from "./parsers/text.js";
 import { parsePdf } from "./parsers/pdf.js";
 import { createOdt, createOds, createOdp, insertTextOdt } from "./writers/odf.js";
-import { createDocx, createXlsx, insertTextDocx } from "./writers/ooxml.js";
+import { createDocx, createXlsx, insertTextDocx, insertTableDocx } from "./writers/ooxml.js";
 import { createPdf } from "./writers/pdf.js";
 import {
 	createMd,
@@ -137,7 +137,7 @@ function countStats(text) {
 export async function startServer() {
 	const server = new McpServer({
 		name: "mcp-libre",
-		version: "1.5.1",
+		version: "1.5.2",
 	});
 
 	server.tool(
@@ -524,6 +524,32 @@ export async function startServer() {
 							),
 						},
 					],
+					isError: true,
+				};
+			}
+		},
+	);
+
+	server.tool(
+		"insert_table_docx",
+		{
+			path: z.string().describe("Path to the .docx file (created if it does not exist)"),
+			rows: z.array(z.array(z.string())).describe("Table data as a 2D array; the first row is typically the header"),
+			position: z.enum(["start", "end"]).optional().default("end"),
+		},
+		async ({ path: filePath, rows, position }) => {
+			try {
+				await assertSafePath(filePath);
+				await insertTableDocx(filePath, rows, position);
+				const info = await getFileInfo(filePath);
+				return {
+					content: [
+						{ type: "text", text: JSON.stringify(info, null, 2) },
+					],
+				};
+			} catch (err) {
+				return {
+					content: [{ type: "text", text: `Error: ${err.message}` }],
 					isError: true,
 				};
 			}

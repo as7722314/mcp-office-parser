@@ -7,6 +7,7 @@ import { textToMarkdown, tableToMarkdown } from '../src/writers/markdown.js';
 import { parseCsv } from '../src/parsers/text.js';
 import { assertSafePath, SAFE_ROOTS } from '../src/utils.js';
 import { createOdp } from '../src/writers/odf.js';
+import { insertTableDocx } from '../src/writers/ooxml.js';
 
 // ─── tableToMarkdown ──────────────────────────────────────────────────────────
 
@@ -157,7 +158,61 @@ describe('assertSafePath', () => {
   });
 });
 
-// ─── createOdp ────────────────────────────────────────────────────────────────
+// ─── insertTableDocx ──────────────────────────────────────────────────────────
+
+describe('insertTableDocx', () => {
+  let tmpFile;
+
+  beforeEach(() => {
+    tmpFile = join(tmpdir(), `mcp-test-${Date.now()}.docx`);
+  });
+
+  afterEach(async () => {
+    try { await unlink(tmpFile); } catch { /* ignore */ }
+  });
+
+  it('produces a valid ZIP with docx content type', async () => {
+    await insertTableDocx(tmpFile, [['A', 'B'], ['1', '2']]);
+    const buf = await readFile(tmpFile);
+    expect(buf[0]).toBe(0x50);
+    expect(buf[1]).toBe(0x4B);
+    expect(buf.toString('utf8')).toContain('wordprocessingml.document');
+  });
+
+  it('content.xml contains <w:tbl>', async () => {
+    await insertTableDocx(tmpFile, [['Name', 'Score'], ['Alice', '100']]);
+    const buf = await readFile(tmpFile);
+    expect(buf.toString('utf8')).toContain('w:tbl');
+    expect(buf.toString('utf8')).toContain('Alice');
+    expect(buf.toString('utf8')).toContain('Score');
+  });
+
+  it('XML-escapes special characters in cell content', async () => {
+    await insertTableDocx(tmpFile, [['A & B', '<tag>', '"quoted"']]);
+    const raw = (await readFile(tmpFile)).toString('utf8');
+    expect(raw).toContain('&amp;');
+    expect(raw).toContain('&lt;');
+    expect(raw).toContain('&quot;');
+    expect(raw).not.toContain('A & B');
+  });
+
+  it('position=start places table before paragraphs', async () => {
+    await insertTableDocx(tmpFile, [['Col']], 'start');
+    const raw = (await readFile(tmpFile)).toString('utf8');
+    const tblPos = raw.indexOf('w:tbl');
+    const paraPos = raw.indexOf('w:p');
+    expect(tblPos).toBeLessThan(paraPos);
+  });
+
+  it('position=end places table after paragraphs', async () => {
+    await insertTableDocx(tmpFile, [['Col']], 'end');
+    const raw = (await readFile(tmpFile)).toString('utf8');
+    const tblPos = raw.lastIndexOf('w:tbl');
+    const paraPos = raw.indexOf('w:p');
+    expect(paraPos).toBeLessThan(tblPos);
+  });
+});
+
 
 describe('createOdp', () => {
   let tmpFile;
